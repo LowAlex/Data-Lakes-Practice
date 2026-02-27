@@ -11,7 +11,7 @@ def test_mysql():
     print("Test de connexion MySQL...")
     try:
         conn = mysql.connector.connect(
-            host="localhost", user="root",
+            host="localhost", port=3307, user="root",
             password="root", database="staging"
         )
         cursor = conn.cursor()

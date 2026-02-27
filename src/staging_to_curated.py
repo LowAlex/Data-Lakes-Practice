@@ -36,7 +36,13 @@ def get_staging_data(host, user, password, database, split="train"):
     #   4. Récupérer tous les résultats avec fetchall()
     #   5. Fermer la connexion
     #   6. Retourner les résultats
-    pass
+    conn = mysql.connector.connect(host=host, port=3307, user=user, password=password, database=database)
+    cursor = conn.cursor()
+    cursor.execute("SELECT id, text FROM texts WHERE split = %s", (split,))
+    rows = cursor.fetchall()
+    conn.close()
+    return rows
+
 
 
 def tokenize_texts(texts, tokenizer, max_length=512):
@@ -61,7 +67,10 @@ def tokenize_texts(texts, tokenizer, max_length=512):
     #
     #   Note : le tokenizer accepte directement une liste de textes,
     #   ce qui est beaucoup plus rapide qu'une boucle.
-    pass
+    encoded = tokenizer(texts, truncation=True, max_length=max_length, padding=False)
+    return encoded["input_ids"]
+
+
 
 
 def prepare_documents(rows, all_tokens, split_name, tokenizer_name, max_length):
@@ -98,7 +107,24 @@ def prepare_documents(rows, all_tokens, split_name, tokenizer_name, max_length):
     #   Pour chaque paire, construire le dictionnaire décrit ci-dessus.
     #   Utiliser datetime.utcnow().isoformat() pour le timestamp.
     #   Retourner la liste de documents.
-    pass
+    documents = []
+    for i, row in enumerate(rows):
+        doc = {
+            "original_id": row[0],
+            "text": row[1],
+            "tokens": all_tokens[i],
+            "num_tokens": len(all_tokens[i]),
+            "metadata": {
+                "source": "mysql_staging",
+                "split": split_name,
+                "tokenizer": tokenizer_name,
+                "max_length": max_length,
+                "processed_at": datetime.utcnow().isoformat()
+            }
+        }
+        documents.append(doc)
+    return documents
+
 
 
 def insert_to_mongodb(documents, mongo_uri, batch_size=1000):
@@ -120,7 +146,20 @@ def insert_to_mongodb(documents, mongo_uri, batch_size=1000):
     #      - Appeler collection.insert_many(batch) sur chaque tranche
     #   5. Afficher le nombre total de documents insérés
     #   6. Fermer la connexion
-    pass
+    client = MongoClient(mongo_uri)
+    collection = client["curated"]["wikitext"]
+    collection.delete_many({})
+    batch = []
+    for doc in documents:
+        batch.append(doc)
+        if len(batch) >= batch_size:
+            collection.insert_many(batch)
+            batch = []
+    if batch:
+        collection.insert_many(batch)
+    print(f"  {len(documents)} documents insérés")
+    client.close()
+
 
 
 def verify_mongodb(mongo_uri):
@@ -152,7 +191,15 @@ def verify_mongodb(mongo_uri):
     #      Exécuter avec collection.aggregate(pipeline)
     #
     #   5. Fermer la connexion
-    pass
+    client = MongoClient(mongo_uri)
+    collection = client["curated"]["wikitext"]
+    print("Total :", collection.count_documents({}))
+    for doc in collection.find().limit(3):
+        print(f"ID: {doc['original_id']}, Tokens: {doc['num_tokens']}, Texte: {doc['text'][:60]}...")
+    pipeline = [{"$group": {"_id": None, "avg_tokens": {"$avg": "$num_tokens"}, "max_tokens": {"$max": "$num_tokens"}, "min_tokens": {"$min": "$num_tokens"}}}]
+    print(list(collection.aggregate(pipeline)))
+    client.close()
+
 
 
 def main():

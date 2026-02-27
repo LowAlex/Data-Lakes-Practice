@@ -23,7 +23,9 @@ def download_wikitext():
     #   - Nom du dataset : "Salesforce/wikitext"
     #   - Configuration : "wikitext-2-raw-v1"
     #   - Retourner l'objet dataset
-    pass
+
+    ds = load_dataset("Salesforce/wikitext", "wikitext-2-raw-v1")
+    return ds
 
 
 def clean_split(dataset_split):
@@ -43,7 +45,12 @@ def clean_split(dataset_split):
     #   3. Supprimer les doublons
     #      Indice : convertir en set ou utiliser pandas.DataFrame.drop_duplicates()
     #   4. Retourner la liste nettoyée
-    pass
+
+    texts = [row["text"] for row in dataset_split]
+    texts = [t for t in texts if t.strip()]
+    texts = list(dict.fromkeys(texts))  # supprime doublons en gardant l'ordre
+    return texts
+    
 
 
 def create_mysql_connection(host, user, password, database):
@@ -55,7 +62,17 @@ def create_mysql_connection(host, user, password, database):
     #   - Gérer l'exception mysql.connector.Error
     #   - Afficher un message d'erreur si la connexion échoue
     #   - Retourner la connexion ou None
-    pass
+    try:
+        conn = mysql.connector.connect(
+            host=host, port=3307, user=user,
+            password=password, database=database
+        )
+        return conn
+    except Error as e:
+        print(f"Erreur de connexion MySQL : {e}")
+        return None
+
+
 
 
 def create_table(connection):
@@ -72,7 +89,18 @@ def create_table(connection):
     #   1. Créer un curseur
     #   2. Exécuter la requête CREATE TABLE IF NOT EXISTS
     #   3. Commit
-    pass
+    cursor = connection.cursor()
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS texts (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            text TEXT NOT NULL,
+            split VARCHAR(20) NOT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+    connection.commit()
+    cursor.close()
+
 
 
 def insert_data(connection, texts, split_name):
@@ -90,7 +118,14 @@ def insert_data(connection, texts, split_name):
     #   3. Préparer les valeurs : liste de tuples (text, split_name)
     #   4. Utiliser cursor.executemany() pour l'insertion par batch
     #   5. Commit et afficher le nombre de lignes insérées
-    pass
+    cursor = connection.cursor()
+    query = "INSERT INTO texts (text, split) VALUES (%s, %s)"
+    batch = [(t, split_name) for t in texts]
+    cursor.executemany(query, batch)
+    connection.commit()
+    print(f"  {cursor.rowcount} lignes insérées")
+    cursor.close()
+
 
 
 def validate_data(connection):
@@ -104,7 +139,20 @@ def validate_data(connection):
     """
     # TODO: Exécuter chaque requête, récupérer les résultats avec fetchall(),
     #   et les afficher de manière lisible.
-    pass
+    cursor = connection.cursor()
+
+    cursor.execute("SELECT split, COUNT(*) FROM texts GROUP BY split")
+    print("Lignes par split :", cursor.fetchall())
+
+    cursor.execute("SELECT COUNT(*) FROM texts WHERE TRIM(text) = ''")
+    print("Textes vides :", cursor.fetchone()[0])
+
+    cursor.execute("SELECT id, LEFT(text, 50), split FROM texts LIMIT 5")
+    for row in cursor.fetchall():
+        print(row)
+
+    cursor.close()
+
 
 
 def main():
